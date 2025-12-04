@@ -1,15 +1,63 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, render_template, send_from_directory, redirect, url_for
 import mysql.connector
+import bcrypt
+from datetime import datetime
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder='templates')
 
 db = mysql.connector.connect(
-    host="",
+    host="localhost",
     user="root",
-    password="",
-    database=""
+    password="9259",
+    database="testDatabase"
 )
 cursor = db.cursor(dictionary=True)
+
+@app.route('/styles.css')
+def serve_css():
+    return send_from_directory('templates', 'styles.css')
+
+@app.route('/script.js')
+def serve_js():
+    return send_from_directory('templates', 'script.js')
+
+@app.route('/')
+def index():
+    return render_template('index.html')
+
+@app.route('/app')
+def app_page():
+    return render_template('app.html')
+
+@app.route('/register', methods=['POST'])
+def register():
+    data = request.get_json()
+
+    email = data.get('email')
+    password = data.get('password')
+    name = data.get('name', '')  
+
+    if not email or not password:
+        return jsonify({"message": "Email and password required"}), 400
+
+    cursor.execute("SELECT * FROM users WHERE email = %s", (email,))
+    existing_user = cursor.fetchone()
+
+    if existing_user:
+        return jsonify({"message": "Email already registered"}), 409
+
+    password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
+
+    try:
+        cursor.execute(
+            "INSERT INTO users (name, email, password_hash, created_at) VALUES (%s, %s, %s, %s)",
+            (name, email, password_hash.decode('utf-8'), datetime.now())
+        )
+        db.commit()
+        return jsonify({"message": "Registration successful"}), 201
+    except Exception as e:
+        db.rollback()
+        return jsonify({"message": "Registration failed", "error": str(e)}), 500
 
 @app.route('/login', methods=['POST'])
 def login():
@@ -26,12 +74,11 @@ def login():
 
     if not user:
         return jsonify({"message": "Incorrect email or password"}), 401
-
-    if user['password'] != password:
-        return jsonify({"message": "Incorrect password"}), 401
+    if not bcrypt.checkpw(password.encode('utf-8'), user['password_hash'].encode('utf-8')):
+        return jsonify({"message": "Incorrect email or password"}), 401
 
     return jsonify({"message": "Login successful"}), 200
-
+    
 
 if __name__ == '__main__':
     app.run(debug=True)
